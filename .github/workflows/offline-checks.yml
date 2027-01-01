@@ -1,0 +1,37 @@
+name: Offline checks
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: numpy==2.6.0
+      - name: Verify CPU rounding and saturation of signed and unsigned tensors
+        run: |
+          PYTHONPATH=python/utils python - <<'PYTHON'
+          import numpy as np
+          from lowering import lowering
+
+          x = np.array([-200, -1.5, -0.5, 0, 0.5, 1.5, 200, 300], dtype=np.float32)
+          signed = lowering(x, 'si8', (2, 4))
+          unsigned = lowering(x, 'ui8', (8,))
+          assert signed.dtype == np.int8 and unsigned.dtype == np.uint8
+          np.testing.assert_array_equal(signed, [[-128, -2, -1, 0], [1, 2, 127, 127]])
+          np.testing.assert_array_equal(unsigned, [0, 0, 0, 0, 1, 2, 200, 255])
+          np.testing.assert_array_equal(lowering(x, 'i4', (8,)), [-8, -2, -1, 0, 1, 2, 7, 7])
+          np.testing.assert_array_equal(lowering(x, 'u4', (8,)), [0, 0, 0, 0, 1, 2, 15, 15])
+          PYTHON
